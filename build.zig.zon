@@ -5,8 +5,8 @@
     .minimum_zig_version = "0.17.0",
     .dependencies = .{
         .cli_mod = .{
-            .url = "git+https://github.com/LaurenceGuws/cli-mod.git#139763ecccce7e0f26415df85b444966bbf0d8c8",
-            .hash = "cli_mod-0.0.0-Bw2t-vFFBwCk3WqhfXEA1VWVDbGZRVh7OM2Yv2mDqO0u",
+            .url = "git+https://github.com/LaurenceGuws/cli-mod.git#649269e6445e43995030d12be550159ecdf385a0",
+            .hash = "cli_mod-0.1.0-dev-Bw2t-n_7BwAdWCJ21FrTWDUG2ceYnoDm7xMQi-CyfbCC",
         },
     },
     .paths = .{ "AGENTS.md", "README.md", "LICENSE", "LICENSES", "PROVENANCE.md", "build.zig", "build.zig.zon", ".zigversion", ".zig-audit.json", "src", "tests" },
