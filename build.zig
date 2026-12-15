@@ -13,6 +13,8 @@ pub fn build(b: *std.Build) void {
             .optimize = optimize,
         }),
     });
+    const cli = b.dependency("cli_mod", .{ .target = target, .optimize = optimize }).module("cli");
+    exe.root_module.addImport("cli", cli);
     b.installArtifact(exe);
 
     const run = b.addRunArtifact(exe);
@@ -26,6 +28,7 @@ pub fn build(b: *std.Build) void {
             .optimize = optimize,
         }),
     });
+    tests.root_module.addImport("cli", cli);
     const run_tests = b.addRunArtifact(tests);
     const test_step = b.step("test", "Run unit and emitted-byte CLI proofs");
     test_step.dependOn(&run_tests.step);
@@ -33,6 +36,10 @@ pub fn build(b: *std.Build) void {
     cli_tests.addFileArg(b.path("tests/unicode.py"));
     cli_tests.addFileArg(exe.getEmittedBin());
     test_step.dependOn(&cli_tests.step);
+    const grammar_tests = b.addSystemCommand(&.{ "python3", "-B" });
+    grammar_tests.addFileArg(b.path("tests/cli.py"));
+    grammar_tests.addFileArg(exe.getEmittedBin());
+    test_step.dependOn(&grammar_tests.step);
 
     const audit_command = b.addSystemCommand(&.{ "zig-audit", "check" });
     audit_command.setCwd(b.path("."));
@@ -43,5 +50,6 @@ pub fn build(b: *std.Build) void {
     check.dependOn(&exe.step);
     check.dependOn(&run_tests.step);
     check.dependOn(&cli_tests.step);
+    check.dependOn(&grammar_tests.step);
     check.dependOn(audit);
 }

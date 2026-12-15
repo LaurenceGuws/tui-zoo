@@ -1,4 +1,6 @@
 const std = @import("std");
+const cli = @import("cli");
+const cmd = @import("cmd.zig");
 const terminal = @import("terminal.zig");
 const Pacer = @import("pacer.zig").Pacer;
 const unicode = @import("unicode.zig");
@@ -16,11 +18,7 @@ const printable_glyphs = "!\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTU
 const unicode_glyphs = [_][]const u8{ "Ω", "Ж", "λ", "─", "é", "界", "語", "🙂", "🚀" };
 const alnum_glyphs = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 
-const GlyphSet = enum {
-    printable,
-    alnum,
-    unicode,
-};
+const GlyphSet = cmd.GlyphSet;
 
 const Config = struct {
     fps: f64 = default_fps,
@@ -76,13 +74,8 @@ const Samples = struct {
 
 /// Emits seeded, fixed-dose terminal cell operations and a producer-only JSON receipt.
 /// Frame counts describe successful stdout flushes, not display presentation.
-pub fn run(init: std.process.Init, args: []const []const u8) !void {
-    try runConfig(init, try parseArgs(args));
-}
-
-/// Runs equal-slot Unicode cases through the same pacing, I/O and cleanup lane.
-pub fn runUnicode(init: std.process.Init, args: []const []const u8) !void {
-    try runConfig(init, try parseArgsMode(args, true));
+pub fn run(init: std.process.Init, call: cmd.G.Invocation) !void {
+    try runConfig(init, try parseConfig(call));
 }
 
 fn runConfig(init: std.process.Init, config: Config) !void {
@@ -196,90 +189,63 @@ fn parseArgs(args: []const []const u8) !Config {
 }
 
 fn parseArgsMode(args: []const []const u8, unicode_mode: bool) !Config {
+    var scratch: [cmd.capacity]cli.Binding = undefined;
+    return parseConfig(try cmd.testCall(if (unicode_mode) "unicode" else "cells", args, &scratch));
+}
+
+fn parseConfig(call: cmd.G.Invocation) !Config {
     var config = Config{};
-    if (unicode_mode) config.unicode = .{};
-    var i: usize = 0;
-    while (i < args.len) : (i += 1) {
-        const arg = args[i];
-        if (std.mem.eql(u8, arg, "--help") or std.mem.eql(u8, arg, "-h")) {
-            if (unicode_mode) unicodeUsage() else usage();
-            return error.HelpRequested;
-        } else if (std.mem.eql(u8, arg, "--fps")) {
-            i += 1;
-            if (i >= args.len) return error.InvalidArgs;
-            config.fps = std.fmt.parseFloat(f64, args[i]) catch return error.InvalidArgs;
+    if (call.action == .unicode) config.unicode = .{};
+    for (call.bindings) |binding| {
+        const name = binding.source.option.name;
+        if (std.mem.eql(u8, name, "fps")) {
+            config.fps = std.fmt.parseFloat(f64, binding.value.text) catch return error.InvalidArgs;
             if (!std.math.isFinite(config.fps) or config.fps <= 0 or config.fps > 1000) return error.InvalidArgs;
-        } else if (std.mem.eql(u8, arg, "--duration-ms")) {
-            i += 1;
-            if (i >= args.len) return error.InvalidArgs;
-            const duration_ms = std.fmt.parseUnsigned(u64, args[i], 10) catch return error.InvalidArgs;
+        } else if (std.mem.eql(u8, name, "duration-ms")) {
+            const duration_ms = std.fmt.parseUnsigned(u64, binding.value.text, 10) catch return error.InvalidArgs;
             if (duration_ms == 0 or duration_ms > 60_000) return error.InvalidArgs;
             config.duration_ms = duration_ms;
-        } else if (std.mem.eql(u8, arg, "--frames")) {
-            i += 1;
-            if (i >= args.len) return error.InvalidArgs;
-            const frames = std.fmt.parseUnsigned(u64, args[i], 10) catch return error.InvalidArgs;
+        } else if (std.mem.eql(u8, name, "frames")) {
+            const frames = std.fmt.parseUnsigned(u64, binding.value.text, 10) catch return error.InvalidArgs;
             if (frames == 0) return error.InvalidArgs;
             config.frames = frames;
-        } else if (std.mem.eql(u8, arg, "--oracle")) {
-            if (unicode_mode) return error.InvalidArgs;
+        } else if (std.mem.eql(u8, name, "oracle")) {
             config.oracle = true;
-        } else if (std.mem.eql(u8, arg, "--seed")) {
-            i += 1;
-            if (i >= args.len) return error.InvalidArgs;
-            config.seed = std.fmt.parseInt(u64, args[i], 0) catch return error.InvalidArgs;
-        } else if (std.mem.eql(u8, arg, "--cols")) {
-            i += 1;
-            if (i >= args.len) return error.InvalidArgs;
-            config.cols = try parseDimension(args[i]);
-        } else if (std.mem.eql(u8, arg, "--rows")) {
-            i += 1;
-            if (i >= args.len) return error.InvalidArgs;
-            config.rows = try parseDimension(args[i]);
-        } else if (std.mem.eql(u8, arg, "--dose")) {
-            i += 1;
-            if (i >= args.len) return error.InvalidArgs;
-            config.dose = std.fmt.parseUnsigned(u32, args[i], 10) catch return error.InvalidArgs;
+        } else if (std.mem.eql(u8, name, "seed")) {
+            config.seed = std.fmt.parseInt(u64, binding.value.text, 0) catch return error.InvalidArgs;
+        } else if (std.mem.eql(u8, name, "cols")) {
+            config.cols = try parseDimension(binding.value.text);
+        } else if (std.mem.eql(u8, name, "rows")) {
+            config.rows = try parseDimension(binding.value.text);
+        } else if (std.mem.eql(u8, name, "dose")) {
+            config.dose = std.fmt.parseUnsigned(u32, binding.value.text, 10) catch return error.InvalidArgs;
             if (config.dose == 0 or config.dose > max_dose) return error.InvalidArgs;
-        } else if (std.mem.eql(u8, arg, "--glyph-set")) {
-            if (unicode_mode) return error.InvalidArgs;
-            i += 1;
-            if (i >= args.len) return error.InvalidArgs;
-            config.glyph_set = std.meta.stringToEnum(GlyphSet, args[i]) orelse return error.InvalidArgs;
-        } else if (std.mem.eql(u8, arg, "--cursor-only")) {
-            if (unicode_mode) return error.InvalidArgs;
+        } else if (std.mem.eql(u8, name, "glyph-set")) {
+            config.glyph_set = binding.value.asEnum(GlyphSet) orelse return error.InvalidArgs;
+        } else if (std.mem.eql(u8, name, "cursor-only")) {
             config.cursor_only = true;
-        } else if (std.mem.eql(u8, arg, "--case")) {
-            if (!unicode_mode) return error.InvalidArgs;
-            i += 1;
-            if (i >= args.len) return error.InvalidArgs;
-            config.unicode.?.case = std.meta.stringToEnum(unicode.Case, args[i]) orelse return error.InvalidArgs;
-        } else if (std.mem.eql(u8, arg, "--pattern")) {
-            if (!unicode_mode) return error.InvalidArgs;
-            i += 1;
-            if (i >= args.len) return error.InvalidArgs;
-            config.unicode.?.pattern = std.meta.stringToEnum(unicode.Pattern, args[i]) orelse return error.InvalidArgs;
-        } else if (std.mem.eql(u8, arg, "--foreground")) {
-            if (!unicode_mode) return error.InvalidArgs;
+        } else if (std.mem.eql(u8, name, "case")) {
+            config.unicode.?.case = binding.value.asEnum(unicode.Case) orelse return error.InvalidArgs;
+        } else if (std.mem.eql(u8, name, "pattern")) {
+            config.unicode.?.pattern = binding.value.asEnum(unicode.Pattern) orelse return error.InvalidArgs;
+        } else if (std.mem.eql(u8, name, "foreground")) {
             config.unicode.?.foreground = true;
-        } else if (std.mem.eql(u8, arg, "--digest")) {
-            if (!unicode_mode) return error.InvalidArgs;
+        } else if (std.mem.eql(u8, name, "digest")) {
             config.unicode.?.digest = true;
-        } else if (std.mem.eql(u8, arg, "--background")) {
+        } else if (std.mem.eql(u8, name, "background")) {
             config.background = true;
-        } else if (std.mem.eql(u8, arg, "--synchronized-output")) {
+        } else if (std.mem.eql(u8, name, "synchronized-output")) {
             config.synchronized_output = true;
-        } else if (std.mem.eql(u8, arg, "--no-alt-screen")) {
+        } else if (std.mem.eql(u8, name, "no-alt-screen")) {
             config.alternate_screen = false;
         } else return error.InvalidArgs;
     }
-    if (config.unicode) |settings| {
+    if (config.unicode != null) {
         if (config.frames) |limit| if (limit > 1_000_000) return error.InvalidArgs;
-        if (settings.digest and (config.frames == null or config.duration_ms != null)) return error.InvalidArgs;
         if (config.cols) |cols| if (cols < 2) return error.InvalidArgs;
     }
-    if (config.cursor_only and (config.background or config.glyph_set == .unicode)) return error.InvalidArgs;
-    if (config.oracle and (config.frames == null or config.duration_ms != null or config.alternate_screen or config.background or config.glyph_set == .unicode))
+    if (config.cursor_only and config.glyph_set == .unicode) return error.InvalidArgs;
+    if (config.oracle and config.glyph_set == .unicode)
         return error.InvalidArgs;
     if (config.duration_ms == null and config.frames == null) config.duration_ms = default_duration_ms;
     return config;
@@ -425,63 +391,9 @@ fn reportUnicode(config: Config, size: terminal.Size, frames: u64, writes: u64, 
     );
 }
 
-fn unicodeUsage() void {
-    std.debug.print(
-        \\usage: tui-zoo unicode [options]
-        \\
-        \\Two-cell-slot Unicode pressure with independent position/text/color streams.
-        \\Compare the same seed, geometry, dose and case with background off/on.
-        \\
-        \\  --case NAME          ascii, utf8, combining, wide, emoji, scripts,
-        \\                       presentation, churn, grapheme-churn, grapheme-repeat,
-        \\                       emoji-zwj, indic-conjunct, arabic-join, hangul-nfc,
-        \\                       hangul-nfd, world-scripts, mixed (default)
-        \\  --pattern NAME       random (default) or sequential
-        \\  --foreground         independently varying indexed foreground (default fixed color 7)
-        \\  --background         independently varying indexed background (default terminal background)
-        \\  --dose N             two-cell slot writes per frame (1..65536, default 1)
-        \\  --fps N              target semantic-frame cadence (max 1000, default 240)
-        \\  --duration-ms N      stop after duration (max 60000, default 8000)
-        \\  --frames N           exact frame limit (1..1000000)
-        \\  --digest             optional input hashes; requires --frames without --duration-ms
-        \\  --seed N             deterministic seed, also recorded in receipt
-        \\  --cols N --rows N    geometry fixed at startup (minimum 2 columns)
-        \\  --synchronized-output bracket each frame with CSI ?2026
-        \\  --no-alt-screen      render in current screen
-        \\
-        \\Cells are nominal: glyph widths/fallback depend on the terminal and fonts.
-        \\Digests describe emitted input, never displayed cells or frames.
-        \\
-    , .{});
-}
-
 fn percentileUs(sorted: []const u64, pct: u8) u64 {
     if (sorted.len == 0) return 0;
     return sorted[(@as(usize, pct) * (sorted.len - 1)) / 100] / std.time.ns_per_us;
-}
-
-fn usage() void {
-    std.debug.print(
-        \\usage: tui-zoo cells [options]
-        \\
-        \\Random-cell canary: each frame performs exactly dose independent cursor/color/glyph writes.
-        \\Increase dose to move terminal parser/state/render pressure while geometry and cadence stay fixed.
-        \\
-        \\options:
-        \\  --dose N             writes per semantic frame (1..65536, default 1)
-        \\  --fps N              target semantic-frame cadence (max 1000)
-        \\  --duration-ms N      bounded duration (max 60000)
-        \\  --frames N           stop after emitted semantic-frame count
-        \\  --oracle             ASCII foreground cell SHA-256; requires --frames and --no-alt-screen
-        \\  --seed N             deterministic PRNG seed
-        \\  --glyph-set NAME      printable (default), alnum, or unicode
-        \\  --background         random 256-color backgrounds (default off)
-        \\  --cursor-only        prime ASCII viewport, then move steady block cursor without cell writes
-        \\  --cols N --rows N    fixed geometry
-        \\  --synchronized-output bracket each frame with CSI ?2026
-        \\  --no-alt-screen      render in current screen
-        \\
-    , .{});
 }
 
 test "cells configuration and geometry are bounded" {

@@ -1,0 +1,13 @@
+.{
+    .name = .tui_zoo,
+    .version = "0.0.0",
+    .fingerprint = 0xbfe65bdba12cc693,
+    .minimum_zig_version = "0.17.0",
+    .dependencies = .{
+        .cli_mod = .{
+            .url = "git+https://github.com/LaurenceGuws/cli-mod.git#139763ecccce7e0f26415df85b444966bbf0d8c8",
+            .hash = "cli_mod-0.0.0-Bw2t-vFFBwCk3WqhfXEA1VWVDbGZRVh7OM2Yv2mDqO0u",
+        },
+    },
+    .paths = .{ "AGENTS.md", "README.md", "LICENSE", "LICENSES", "PROVENANCE.md", "build.zig", "build.zig.zon", ".zigversion", ".zig-audit.json", "src", "tests" },
+}

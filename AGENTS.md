@@ -11,7 +11,7 @@ TUI Zoo owns small, production-grade terminal programs used as deterministic cor
 - For a fixed workload version, seed, geometry, and configuration, semantic state evolution must be deterministic.
 - Timing is driven by monotonic absolute deadlines. Never pace a benchmark with accumulated relative sleeps.
 - Metrics go to stderr as JSON. Visual terminal bytes go to stdout only.
-- Keep dependencies at zero unless a capability is genuinely not worth owning. Zig std/POSIX is the baseline.
+- Keep dependencies at zero unless a capability is genuinely not worth owning. Zig std/POSIX is the baseline; the pinned independent cli-mod supplies shared CLI admission/help/completion, never workload behavior.
 - Linux is the first accepted platform. Platform-specific code must stay below a narrow terminal boundary.
 
 ## Quality

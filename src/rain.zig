@@ -1,4 +1,5 @@
 const std = @import("std");
+const cmd = @import("cmd.zig");
 const terminal = @import("terminal.zig");
 const Pacer = @import("pacer.zig").Pacer;
 
@@ -135,8 +136,8 @@ const State = struct {
 
 /// Advances seeded rain simulation and emits diffed, paced terminal frames.
 /// Producer timing is reported separately from terminal presentation.
-pub fn run(init: std.process.Init, args: []const []const u8) !void {
-    const config = try parseArgs(args);
+pub fn run(init: std.process.Init, call: cmd.G.Invocation) !void {
+    const config = try parseConfig(call);
     const allocator = std.heap.page_allocator;
 
     const initial_size = resolvedSize(config);
@@ -227,51 +228,31 @@ pub fn run(init: std.process.Init, args: []const []const u8) !void {
     }
 }
 
-fn parseArgs(args: []const []const u8) !Config {
+fn parseConfig(call: cmd.G.Invocation) !Config {
     var config = Config{};
-    var i: usize = 0;
-    while (i < args.len) : (i += 1) {
-        const arg = args[i];
-        if (std.mem.eql(u8, arg, "--help") or std.mem.eql(u8, arg, "-h")) {
-            usage();
-            return error.HelpRequested;
-        } else if (std.mem.eql(u8, arg, "--fps")) {
-            i += 1;
-            if (i >= args.len) return error.InvalidArgs;
-            config.fps = try parseFps(args[i]);
-        } else if (std.mem.eql(u8, arg, "--duration-ms")) {
-            i += 1;
-            if (i >= args.len) return error.InvalidArgs;
-            config.duration_ms = try parseU64(args[i], 10);
-        } else if (std.mem.eql(u8, arg, "--frames")) {
-            i += 1;
-            if (i >= args.len) return error.InvalidArgs;
-            config.frames = try parseU64(args[i], 10);
-        } else if (std.mem.eql(u8, arg, "--seed")) {
-            i += 1;
-            if (i >= args.len) return error.InvalidArgs;
-            config.seed = try parseU64(args[i], 0);
-        } else if (std.mem.eql(u8, arg, "--cols")) {
-            i += 1;
-            if (i >= args.len) return error.InvalidArgs;
-            config.cols = try parseDimension(args[i]);
-        } else if (std.mem.eql(u8, arg, "--rows")) {
-            i += 1;
-            if (i >= args.len) return error.InvalidArgs;
-            config.rows = try parseDimension(args[i]);
-        } else if (std.mem.eql(u8, arg, "--no-alt-screen")) {
+    for (call.bindings) |binding| {
+        const name = binding.source.option.name;
+        if (std.mem.eql(u8, name, "fps")) {
+            config.fps = try parseFps(binding.value.text);
+        } else if (std.mem.eql(u8, name, "duration-ms")) {
+            config.duration_ms = try parseU64(binding.value.text, 10);
+        } else if (std.mem.eql(u8, name, "frames")) {
+            config.frames = try parseU64(binding.value.text, 10);
+        } else if (std.mem.eql(u8, name, "seed")) {
+            config.seed = try parseU64(binding.value.text, 0);
+        } else if (std.mem.eql(u8, name, "cols")) {
+            config.cols = try parseDimension(binding.value.text);
+        } else if (std.mem.eql(u8, name, "rows")) {
+            config.rows = try parseDimension(binding.value.text);
+        } else if (std.mem.eql(u8, name, "no-alt-screen")) {
             config.alternate_screen = false;
-        } else if (std.mem.eql(u8, arg, "--synchronized-output")) {
+        } else if (std.mem.eql(u8, name, "synchronized-output")) {
             config.synchronized_output = true;
-        } else if (std.mem.eql(u8, arg, "--no-metrics")) {
+        } else if (std.mem.eql(u8, name, "no-metrics")) {
             config.metrics = false;
-        } else if (std.mem.eql(u8, arg, "--assert-min-fps")) {
-            i += 1;
-            if (i >= args.len) return error.InvalidArgs;
-            config.assert_min_fps = try parseFps(args[i]);
-        } else {
-            return error.InvalidArgs;
-        }
+        } else if (std.mem.eql(u8, name, "assert-min-fps")) {
+            config.assert_min_fps = try parseFps(binding.value.text);
+        } else return error.InvalidArgs;
     }
     return config;
 }
@@ -290,28 +271,6 @@ fn parseDimension(text: []const u8) !u16 {
     const value = std.fmt.parseInt(u16, text, 10) catch return error.InvalidArgs;
     if (value == 0 or value > max_dimension) return error.InvalidArgs;
     return value;
-}
-
-fn usage() void {
-    std.debug.print(
-        \\usage: tui-zoo rain [options]
-        \\
-        \\options:
-        \\  --fps N             target cadence; default is upstream 30 ms tick
-        \\  --duration-ms N     stop after wall-clock duration
-        \\  --frames N          stop after emitted frame count
-        \\  --seed N            deterministic PRNG seed
-        \\  --cols N            fixed columns; otherwise follow terminal
-        \\  --rows N            fixed rows; otherwise follow terminal
-        \\  --assert-min-fps N  exit 3 if producer throughput falls below N
-        \\  --no-alt-screen     render in the current screen
-        \\  --synchronized-output
-        \\                      bracket each semantic frame with CSI ?2026
-        \\  --no-metrics        suppress final JSON receipt
-        \\
-        \\Press q or Ctrl-C to stop an interactive run.
-        \\
-    , .{});
 }
 
 fn resolvedSize(config: Config) terminal.Size {

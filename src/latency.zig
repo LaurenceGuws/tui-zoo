@@ -1,4 +1,6 @@
 const std = @import("std");
+const cli = @import("cli");
+const cmd = @import("cmd.zig");
 const posix = std.posix;
 const terminal = @import("terminal.zig");
 
@@ -13,14 +15,8 @@ const Config = struct {
 
 /// Measures the successful read-to-flush interval for each input marker mutation.
 /// Does not infer compositor delivery or presentation latency.
-pub fn run(init: std.process.Init, args: []const []const u8) !void {
-    const config = parseArgs(args) catch |err| switch (err) {
-        error.HelpRequested => {
-            usage();
-            return error.HelpRequested;
-        },
-        else => return err,
-    };
+pub fn run(init: std.process.Init, call: cmd.G.Invocation) !void {
+    const config = try parseConfig(call);
 
     var stdout_buffer: [4096]u8 = undefined;
     var stdout_writer = std.Io.File.stdout().writer(init.io, &stdout_buffer);
@@ -91,23 +87,22 @@ pub fn run(init: std.process.Init, args: []const []const u8) !void {
 }
 
 fn parseArgs(args: []const []const u8) !Config {
+    var scratch: [cmd.capacity]cli.Binding = undefined;
+    return parseConfig(try cmd.testCall("latency", args, &scratch));
+}
+
+fn parseConfig(call: cmd.G.Invocation) !Config {
     var config = Config{};
-    var index: usize = 0;
-    while (index < args.len) : (index += 1) {
-        const arg = args[index];
-        if (std.mem.eql(u8, arg, "--help") or std.mem.eql(u8, arg, "-h")) return error.HelpRequested;
-        if (std.mem.eql(u8, arg, "--samples")) {
-            index += 1;
-            if (index >= args.len) return error.InvalidArgs;
-            config.samples = std.fmt.parseUnsigned(u16, args[index], 10) catch return error.InvalidArgs;
+    for (call.bindings) |binding| {
+        const name = binding.source.option.name;
+        if (std.mem.eql(u8, name, "samples")) {
+            config.samples = std.fmt.parseUnsigned(u16, binding.value.text, 10) catch return error.InvalidArgs;
             if (config.samples == 0 or config.samples > maximum_samples) return error.InvalidArgs;
-        } else if (std.mem.eql(u8, arg, "--no-alt-screen")) {
+        } else if (std.mem.eql(u8, name, "no-alt-screen")) {
             config.alternate_screen = false;
-        } else if (std.mem.eql(u8, arg, "--synchronized-output")) {
+        } else if (std.mem.eql(u8, name, "synchronized-output")) {
             config.synchronized_output = true;
-        } else {
-            return error.InvalidArgs;
-        }
+        } else return error.InvalidArgs;
     }
     return config;
 }
@@ -151,21 +146,6 @@ fn leaveScreen(out: *std.Io.Writer, alternate: bool) !void {
 fn percentile(sorted: []const u64, pct: u8) u64 {
     if (sorted.len == 0) return 0;
     return sorted[(@as(usize, pct) * (sorted.len - 1)) / 100];
-}
-
-fn usage() void {
-    std.debug.print(
-        \\usage: tui-zoo latency [options]
-        \\
-        \\options:
-        \\  --samples N            stop after N input bytes (default 32, max 4096)
-        \\  --synchronized-output  bracket each marker mutation with CSI ?2026
-        \\  --no-alt-screen        render in the current screen
-        \\
-        \\The workload measures its own input-read to stdout-flush reaction time only.
-        \\A benchmark host must measure terminal/compositor presentation separately.
-        \\
-    , .{});
 }
 
 test "latency config is bounded" {

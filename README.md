@@ -4,6 +4,35 @@ Small deterministic terminal programs for correctness and performance pressure.
 
 This repository is intentionally independent of any terminal emulator. A workload knows only its PTY/TTY, terminal geometry, monotonic clock, and the bytes it emits.
 
+## CLI
+
+The pinned sibling cli-mod module owns argument admission, generated help,
+grammar discovery and shell completion. Workload-specific numeric conversion,
+ranges, default behavior, deterministic simulation and terminal output remain
+owned by TUI Zoo. Every explicit repeated value is validated; the last value
+wins, and repeated flags remain idempotent. Integer notation (including
+base-prefixed seeds) and decimal/fractional cadence are unchanged.
+
+```sh
+tui-zoo --help
+tui-zoo unicode --help
+tui-zoo help unicode
+tui-zoo completion bash
+tui-zoo completion fish
+tui-zoo completion zsh
+tui-zoo completion nu
+tui-zoo completion pwsh
+```
+
+Help remains on stderr, leaving stdout for terminal bytes; the explicit
+completion and grammar discovery endpoints write their own offline stdout
+protocols. Help requests are standalone, not mixed with workload arguments.
+The CLI admits at most 256 argv tokens and 1 MiB of token data; workload
+duration, frame, dose and geometry bounds are unchanged. Valued options
+continue to require a separate literal token; equals syntax is not admitted.
+Source completion scripts explicitly in the target shell; no shell profiles
+are modified by the program.
+
 ## Rain
 
 rain is a Zig reimplementation of the visual behavior of nkleemann/ascii-rain (MIT), with a benchmark-grade timing contract:
